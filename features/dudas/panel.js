@@ -20,6 +20,22 @@ function formatFecha(iso) {
   }
 }
 
+function armarArbolRespuestas(respuestas) {
+  const porId = new Map();
+  const raices = [];
+  for (const r of respuestas) {
+    porId.set(r.id, { ...r, hijas: [] });
+  }
+  for (const nodo of porId.values()) {
+    if (nodo.parent_id != null && porId.has(nodo.parent_id)) {
+      porId.get(nodo.parent_id).hijas.push(nodo);
+    } else {
+      raices.push(nodo);
+    }
+  }
+  return raices;
+}
+
 function crearDatosMuestra(me) {
   const ahora = Date.now();
   return [
@@ -36,11 +52,22 @@ function crearDatosMuestra(me) {
         {
           id: 101,
           duda_id: 1,
+          parent_id: null,
           cuerpo: "Tenés que levantar un servidor local (por ejemplo npm start) o probar directo en el lab.",
           es_solucion: false,
           user_id: me.id + 100,
           autor: "Juan",
           created_at: new Date(ahora - 10 * 60 * 1000).toISOString(),
+        },
+        {
+          id: 103,
+          duda_id: 1,
+          parent_id: 101,
+          cuerpo: "¡Gracias! Probé con npm start y cargó perfecto.",
+          es_solucion: false,
+          user_id: me.id,
+          autor: me.name,
+          created_at: new Date(ahora - 5 * 60 * 1000).toISOString(),
         },
       ],
     },
@@ -57,6 +84,7 @@ function crearDatosMuestra(me) {
         {
           id: 102,
           duda_id: 2,
+          parent_id: null,
           cuerpo: "Volvé a subir los archivos juntos desde la consigna: se reemplazan y conserva el mismo link.",
           es_solucion: true,
           user_id: me.id + 200,
@@ -124,13 +152,17 @@ export async function mount({ root, api, h, me, feature }) {
     return duda;
   }
 
-  async function crearRespuesta(dudaId, cuerpo) {
+  async function crearRespuesta(dudaId, cuerpo, parentId = null) {
     if (modoMuestra) {
       const target = muestra.find((d) => d.id === dudaId);
       if (!target) throw new Error("Duda no encontrada");
+      if (parentId != null && !target.respuestas.some((r) => r.id === parentId)) {
+        throw new Error("Respuesta padre no encontrada para esta duda");
+      }
       const resp = {
         id: nextRespId++,
         duda_id: dudaId,
+        parent_id: parentId,
         cuerpo: cuerpo.trim(),
         es_solucion: false,
         user_id: me.id,
@@ -140,7 +172,8 @@ export async function mount({ root, api, h, me, feature }) {
       target.respuestas.push(resp);
       return resp;
     }
-    const { respuesta } = await api(`/api/f/dudas/${dudaId}/respuestas`, { cuerpo });
+    const body = parentId != null ? { cuerpo, parent_id: parentId } : { cuerpo };
+    const { respuesta } = await api(`/api/f/dudas/${dudaId}/respuestas`, body);
     return respuesta;
   }
 
@@ -269,10 +302,105 @@ export async function mount({ root, api, h, me, feature }) {
     );
   }
 
+  // Render recursivo de una respuesta y sus sub-respuestas infinitas
+  function renderRespuesta(nodo, d, puedeResolver, cardErr, profundidad = 0) {
+    const subFormSlot = h("div", { class: "duda-subform-slot" });
+    let formAbierto = false;
+
+    const btnResponder = h("button", {
+      type: "button",
+      class: "ghost dudas-btn-xs",
+      onclick: () => {
+        formAbierto = !formAbierto;
+        btnResponder.textContent = formAbierto ? "Cancelar" : "Responder";
+        if (!formAbierto) {
+          subFormSlot.replaceChildren();
+          return;
+        }
+        const subInput = h("textarea", {
+          rows: 2,
+          maxlength: 2000,
+          placeholder: `Responder a ${nodo.autor}...`,
+          required: true,
+        });
+        const subErr = h("p", { class: "error" });
+        const subBtn = h("button", { type: "submit", class: "dudas-btn-xs" }, "Enviar respuesta");
+        const subForm = h("form", { class: "duda-subresp-form" },
+          subInput,
+          subErr,
+          h("div", { class: "row between" },
+            h("span", { class: "muted small-note" }, `Respondiendo a ${nodo.autor}`),
+            subBtn)
+        );
+        subForm.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          subErr.textContent = "";
+          const cuerpo = subInput.value.trim();
+          if (!cuerpo) { subErr.textContent = "Escribí una respuesta antes de enviar."; return; }
+          subBtn.disabled = true;
+          try {
+            await crearRespuesta(d.id, cuerpo, nodo.id);
+            abiertas.add(d.id);
+            await cargar();
+          } catch (ex) {
+            subErr.textContent = ex.message;
+            subBtn.disabled = false;
+          }
+        });
+        subFormSlot.replaceChildren(subForm);
+        subInput.focus();
+      },
+    }, "Responder");
+
+    const btnSolucion = puedeResolver && !nodo.es_solucion
+      ? h("button", {
+          type: "button",
+          class: "ghost dudas-btn-xs",
+          onclick: async (e) => {
+            const btn = e.currentTarget;
+            cardErr.textContent = "";
+            btn.disabled = true;
+            try {
+              abiertas.add(d.id);
+              await resolverDuda(d.id, { resuelta: true, respuesta_id: nodo.id });
+              await cargar();
+            } catch (ex) {
+              cardErr.textContent = ex.message;
+              btn.disabled = false;
+            }
+          },
+        }, "Marcar como solución")
+      : [];
+
+    const hijasWrap = nodo.hijas.length
+      ? h(
+          "div",
+          { class: "duda-subrespuestas" + (profundidad >= 4 ? " is-profundo" : "") },
+          nodo.hijas.map((hija) => renderRespuesta(hija, d, puedeResolver, cardErr, profundidad + 1))
+        )
+      : [];
+
+    const paridad = profundidad % 2 === 0 ? "is-par" : "is-impar";
+    return h(
+      "div",
+      { class: `duda-respuesta ${paridad}` + (nodo.es_solucion ? " es-solucion" : "") },
+      h("div", { class: "row between dudas-resp-head" },
+        h("div", { class: "row dudas-meta" },
+          h("strong", {}, nodo.autor),
+          nodo.es_solucion ? h("span", { class: "badge ok" }, "✓ Solución") : [],
+          h("span", { class: "muted small-note" }, formatFecha(nodo.created_at))),
+        h("div", { class: "row dudas-resp-actions" }, btnResponder, btnSolucion)),
+      h("p", { class: "duda-cuerpo" }, nodo.cuerpo),
+      subFormSlot,
+      hijasWrap
+    );
+  }
+
   // Tarjeta individual de una duda
   function renderDuda(d) {
     const puedeResolver = d.user_id === me.id || me.role === "admin";
     const respuestas = Array.isArray(d.respuestas) ? d.respuestas : [];
+    const arbol = armarArbolRespuestas(respuestas);
     const cardErr = h("p", { class: "error" });
 
     const btnEstado = puedeResolver
@@ -294,37 +422,8 @@ export async function mount({ root, api, h, me, feature }) {
         }, d.resuelta ? "Reabrir duda" : "Marcar como resuelta")
       : [];
 
-    const respNodes = respuestas.length
-      ? respuestas.map((r) => {
-          const btnSolucion = puedeResolver && !r.es_solucion
-            ? h("button", {
-                type: "button",
-                class: "ghost dudas-btn-xs",
-                onclick: async (e) => {
-                  const btn = e.currentTarget;
-                  cardErr.textContent = "";
-                  btn.disabled = true;
-                  try {
-                    abiertas.add(d.id);
-                    await resolverDuda(d.id, { resuelta: true, respuesta_id: r.id });
-                    await cargar();
-                  } catch (ex) {
-                    cardErr.textContent = ex.message;
-                    btn.disabled = false;
-                  }
-                },
-              }, "Marcar como solución")
-            : [];
-
-          return h("div", { class: "duda-respuesta" + (r.es_solucion ? " es-solucion" : "") },
-            h("div", { class: "row between dudas-resp-head" },
-              h("div", { class: "row dudas-meta" },
-                h("strong", {}, r.autor),
-                r.es_solucion ? h("span", { class: "badge ok" }, "✓ Solución") : [],
-                h("span", { class: "muted small-note" }, formatFecha(r.created_at))),
-              btnSolucion),
-            h("p", { class: "duda-cuerpo" }, r.cuerpo));
-        })
+    const respNodes = arbol.length
+      ? arbol.map((nodo) => renderRespuesta(nodo, d, puedeResolver, cardErr, 0))
       : [h("p", { class: "muted small-note" }, "Todavía no hay respuestas. ¡Sumá la primera abajo!")];
 
     const respInput = h("textarea", {
@@ -350,7 +449,7 @@ export async function mount({ root, api, h, me, feature }) {
       if (!cuerpo) { respErr.textContent = "Escribí una respuesta antes de enviar."; return; }
       respBtn.disabled = true;
       try {
-        await crearRespuesta(d.id, cuerpo);
+        await crearRespuesta(d.id, cuerpo, null);
         abiertas.add(d.id);
         await cargar();
       } catch (ex) {

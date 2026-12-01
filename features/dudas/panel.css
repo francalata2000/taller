@@ -139,12 +139,21 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow-x: auto;
 }
 
 [data-feature="dudas"] .duda-respuesta {
   background: var(--bg);
   border: 1px solid var(--line);
   padding: 12px 14px;
+}
+
+[data-feature="dudas"] .duda-respuesta.is-impar {
+  background: var(--paper);
+}
+
+[data-feature="dudas"] .duda-respuesta.is-par {
+  background: var(--bg);
 }
 
 [data-feature="dudas"] .duda-respuesta.es-solucion {
@@ -157,10 +166,38 @@
   gap: 8px;
 }
 
+[data-feature="dudas"] .dudas-resp-actions {
+  gap: 6px;
+}
+
 [data-feature="dudas"] .duda-cuerpo {
   margin: 8px 0 0;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+[data-feature="dudas"] .duda-subresp-form {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+[data-feature="dudas"] .duda-subresp-form .row {
+  margin-top: 6px;
+}
+
+[data-feature="dudas"] .duda-subrespuestas {
+  margin: 10px 0 0 12px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-feature="dudas"] .duda-subrespuestas.is-profundo {
+  margin-left: 6px;
+  padding-left: 8px;
 }
 
 [data-feature="dudas"] .duda-resp-form {
@@ -180,5 +217,9 @@
 @media (max-width: 560px) {
   [data-feature="dudas"] .dudas-form-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  [data-feature="dudas"] .duda-subrespuestas {
+    margin-left: 6px;
+    padding-left: 8px;
   }
 }

@@ -49,7 +49,7 @@ export default function register({ router, db, needUser, needCourse, wrap, broad
 
     const dudaIds = dudasRows.map((d) => d.id);
     const { rows: respRows } = await db.query(
-      `select r.id, r.duda_id, r.cuerpo, r.es_solucion, r.user_id, u.name as autor, r.created_at
+      `select r.id, r.duda_id, r.parent_id, r.cuerpo, r.es_solucion, r.user_id, u.name as autor, r.created_at
        from duda_respuestas r
        join users u on u.id = r.user_id
        where r.duda_id = any($1::int[])
@@ -109,7 +109,7 @@ export default function register({ router, db, needUser, needCourse, wrap, broad
     res.status(201).json({ duda });
   }));
 
-  // 3. Responder a una duda
+  // 3. Responder a una duda (o a otra respuesta mediante parent_id opcional)
   router.post("/:id/respuestas", needUser, needCourse, wrap(async (req, res) => {
     const dudaId = parseId(req.params.id);
     if (!dudaId) {
@@ -126,11 +126,27 @@ export default function register({ router, db, needUser, needCourse, wrap, broad
       return res.status(404).json({ error: "Duda no encontrada" });
     }
 
+    const rawParentId = req.body?.parent_id;
+    let parentId = null;
+    if (rawParentId !== undefined && rawParentId !== null && rawParentId !== "") {
+      parentId = parseId(rawParentId);
+      if (!parentId) {
+        return res.status(400).json({ error: "ID de respuesta padre inválido" });
+      }
+      const { rows: padre } = await db.query(
+        "select id from duda_respuestas where id = $1 and duda_id = $2",
+        [parentId, dudaId]
+      );
+      if (!padre[0]) {
+        return res.status(404).json({ error: "Respuesta padre no encontrada para esta duda" });
+      }
+    }
+
     const { rows } = await db.query(
-      `insert into duda_respuestas (duda_id, user_id, cuerpo)
-       values ($1, $2, $3)
-       returning id, duda_id, cuerpo, es_solucion, user_id, created_at`,
-      [dudaId, req.user.id, cuerpo]
+      `insert into duda_respuestas (duda_id, user_id, parent_id, cuerpo)
+       values ($1, $2, $3, $4)
+       returning id, duda_id, parent_id, cuerpo, es_solucion, user_id, created_at`,
+      [dudaId, req.user.id, parentId, cuerpo]
     );
 
     const respuesta = { ...rows[0], autor: req.user.name };

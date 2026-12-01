@@ -14,7 +14,7 @@ Antes de empezar a programar, pónganse de acuerdo en estos 3 puntos (y anótenl
 ## Tablas sugeridas (`schema.sql`)
 
 - `dudas`: `id serial primary key`, `user_id int not null references users(id) on delete cascade`, `clase text not null`, `titulo text not null`, `detalle text not null`, `resuelta boolean not null default false`, `created_at timestamptz not null default now()`
-- `duda_respuestas`: `id serial primary key`, `duda_id int not null references dudas(id) on delete cascade`, `user_id int not null references users(id) on delete cascade`, `cuerpo text not null`, `es_solucion boolean not null default false`, `created_at timestamptz not null default now()`
+- `duda_respuestas`: `id serial primary key`, `duda_id int not null references dudas(id) on delete cascade`, `user_id int not null references users(id) on delete cascade`, `parent_id int references duda_respuestas(id) on delete cascade`, `cuerpo text not null`, `es_solucion boolean not null default false`, `created_at timestamptz not null default now()`
 
 ---
 
@@ -44,6 +44,7 @@ Antes de empezar a programar, pónganse de acuerdo en estos 3 puntos (y anótenl
         {
           "id": 10,
           "duda_id": 1,
+          "parent_id": null,
           "cuerpo": "Tenés que levantar un servidor local (o probar directo en el lab).",
           "es_solucion": false,
           "user_id": 3,
@@ -64,14 +65,14 @@ Antes de empezar a programar, pónganse de acuerdo en estos 3 puntos (y anótenl
 - Respuesta `201`: `{ "duda": { ... } }`
 - Error `400`: `{ "error": "..." }` si falta algún dato, supera los límites o la clase no es válida.
 
-### 3. Responder a una duda
+### 3. Responder a una duda (o a otra respuesta)
 
 `POST /api/f/dudas/:id/respuestas`
 
-- Body: `{ "cuerpo": "string (1..2000)" }`
+- Body: `{ "cuerpo": "string (1..2000)", "parent_id": 10 }` (`parent_id` es opcional; si se envía, crea una sub-respuesta anidada debajo de esa respuesta, sin límite de profundidad).
 - Respuesta `201`: `{ "respuesta": { ... } }`
-- Error `400`: texto vacío o demasiado largo.
-- Error `404`: la duda `:id` no existe.
+- Error `400`: texto vacío/demasiado largo o `parent_id` inválido.
+- Error `404`: la duda `:id` o la respuesta padre no existen en esa duda.
 
 ### 4. Marcar duda como resuelta (o reabrir)
 
